@@ -167,11 +167,15 @@
   const look = { sqx: 1, sqy: 1, blink: 0 };
   let hintTimer = 0, clearInfo = null, flash = 0, titleT = 0;
   const springT = {};
+  // Ghost: your best run is recorded 30 times a second and replayed as a faint figure.
+  let rec = [], ghostRun = null;
   let unlockBanner = 0, unlockText = '';
 
   function startLevel(i) {
     sim = Sim.createState(i);
     particles = []; ghosts = [];
+    rec = [];
+    try { const g = localStorage.getItem('driftlight.ghost.' + i); ghostRun = g ? JSON.parse(g) : null; } catch (e) { ghostRun = null; }
     prevPX = sim.player.x; prevPY = sim.player.y;
     snapCamera();
     hintTimer = 5;
@@ -252,6 +256,7 @@
         if (sim.player.dashing > 0 && Math.random() < 0.6) ghosts.push({ x: sim.player.x, y: sim.player.y, life: 0.18, facing: sim.player.facing });
         if (wasDead && !sim.player.dead) { prevPX = sim.player.x; prevPY = sim.player.y; }
         handleEvents();
+        while (rec.length / 2 <= Math.floor(sim.time * 30)) rec.push(sim.player.dead ? -1 : sim.player.x, sim.player.dead ? -1 : sim.player.y);
         acc -= C.DT;
         if (sim.complete) { finishLevel(); break; }
       }
@@ -288,7 +293,10 @@
     const i = sim.levelIndex, t = sim.time;
     const prevBest = save.best[i];
     const newBest = prevBest === undefined || t < prevBest;
-    if (newBest) save.best[i] = t;
+    if (newBest) {
+      save.best[i] = t;
+      if (rec.length < 20000) { try { localStorage.setItem('driftlight.ghost.' + i, JSON.stringify(rec)); } catch (e) { /* ignore */ } }
+    }
     save.gems[i] = Math.max(save.gems[i] || 0, sim.gemsGot);
     save.deaths[i] = sim.deaths;
     save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, i + 2));
@@ -473,6 +481,13 @@
 
   function drawPlayer(ctx, cx, cy, alpha) {
     const p = sim.player;
+    if (ghostRun && mode === 'play') {
+      const k = Math.floor(sim.time * 30) * 2;
+      if (k + 1 < ghostRun.length && ghostRun[k] >= 0) {
+        ctx.fillStyle = 'rgba(255,227,138,0.35)';
+        ctx.fillRect(Math.round(ghostRun[k] - cx), Math.round(ghostRun[k + 1] - cy), C.PW, C.PH);
+      }
+    }
     if (p.dead) return;
     const px = prevPX + (p.x - prevPX) * alpha, py = prevPY + (p.y - prevPY) * alpha;
     // dash afterimages

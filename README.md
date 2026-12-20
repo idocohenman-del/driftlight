@@ -60,7 +60,7 @@ Squash and stretch on jumps and landings, dust and dash-trail particles, a death
 
 ## Content
 
-9 handcrafted levels, each teaching one idea before combining them: *First Light*, *Hold to Soar*, *Leap of Faith*, *Wall Talk*, *Burst*, *Spring Season*, *Crumbling Ground*, *Along for the Ride* and the scrolling finale *Driftlight*, which has a checkpoint. There's a title screen, level select with unlocks, a pause menu, a per-level timer and death counter, gems to collect, best times saved in the browser, and an end screen. Every level has gold and silver medal times, set from the solver's finish times with room for humans; your best medal shows in level select.
+9 handcrafted levels, each teaching one idea before combining them: *First Light*, *Hold to Soar*, *Leap of Faith*, *Wall Talk*, *Burst*, *Spring Season*, *Crumbling Ground*, *Along for the Ride* and the scrolling finale *Driftlight*, which has a checkpoint. There's a title screen, level select with unlocks, a pause menu, a per-level timer and death counter, gems to collect, best times saved in the browser, and an end screen. Every level has gold and silver medal times, set from the solver's finish times with room for humans; your best medal shows in level select. A faint ghost replays your personal best on every retry, so you race your own record.
 
 ## Architecture
 
