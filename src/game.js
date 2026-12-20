@@ -279,10 +279,11 @@
     if (dt > 0.25) dt = 0.25;                    // after a tab switch, don't fast-forward
     const pad = readPad();
     updateUI(dt, pad);
-    if (mode === 'play') {
+    const DL = window.__driftlight;
+    if (mode === 'play' && !(DL && DL.frozen)) {
       acc += dt;
       while (acc >= C.DT) {
-        const inp = {
+        const inp = (DL && DL.input) ? DL.input(sim) : {
           left: isHeld('left', pad), right: isHeld('right', pad), up: isHeld('up', pad), down: isHeld('down', pad),
           jump: isHeld('jump', pad), dash: isHeld('dash', pad),
           jumpPressed: pressed.has('jump'), dashPressed: pressed.has('dash'),
@@ -301,10 +302,10 @@
     } else {
       acc = 0; pressed.clear();
     }
-    updateEffects(dt);
-    draw(acc / C.DT);
+    if (!(DL && DL.frozen)) updateEffects(dt);
+    draw(DL && DL.frozen ? 1 : acc / C.DT);
     uiPressed.clear();
-    requestAnimationFrame(frame);
+    if (!(DL && DL.manual)) requestAnimationFrame(frame);
   }
 
   function updateEffects(dt) {
@@ -714,7 +715,7 @@
   }
 
   // Expose a tiny hook for automated browser tests (start a level, read state).
-  window.__driftlight = { startLevel: i => startLevel(i), get sim() { return sim; }, get mode() { return mode; } };
+  window.__driftlight = { startLevel: i => startLevel(i), tick: now => frame(now), get sim() { return sim; }, get mode() { return mode; } };
 
   // Optional deep links: #level=3 jumps straight into a level, #select opens level select.
   if (/touch/.test(location.hash)) { touchUsed = true; resize(); }   // preview the on-screen controls on desktop

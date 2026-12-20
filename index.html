@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Driftlight - a precision platformer</title>
+<meta name="description" content="A 2D precision platformer in plain JavaScript: nine levels, wall jumps, an 8-direction dash, springs and moving platforms. Play it in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://idocohenman-del.github.io/driftlight/">
+<meta property="og:title" content="Driftlight - a precision platformer">
+<meta property="og:description" content="A 2D precision platformer in plain JavaScript: nine levels, wall jumps, an 8-direction dash, springs and moving platforms. Play it in your browser.">
+<meta property="og:image" content="https://idocohenman-del.github.io/driftlight/docs/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Driftlight gameplay: the player dashing through a night-sky level">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://idocohenman-del.github.io/driftlight/docs/og.png">
 <meta name="claude:search" content="A playable 2D pixel-art precision platformer in the browser. Run, jump, wall-jump and dash through nine handcrafted levels with springs, crumbling blocks, moving platforms and spikes. Night-sky purple palette with drifting lights. Keyboard and gamepad controls.">
 <style>
   html, body { margin: 0; height: 100%; background: #07060f; overflow: hidden; }
@@ -1028,10 +1039,11 @@
     if (dt > 0.25) dt = 0.25;                    // after a tab switch, don't fast-forward
     const pad = readPad();
     updateUI(dt, pad);
-    if (mode === 'play') {
+    const DL = window.__driftlight;
+    if (mode === 'play' && !(DL && DL.frozen)) {
       acc += dt;
       while (acc >= C.DT) {
-        const inp = {
+        const inp = (DL && DL.input) ? DL.input(sim) : {
           left: isHeld('left', pad), right: isHeld('right', pad), up: isHeld('up', pad), down: isHeld('down', pad),
           jump: isHeld('jump', pad), dash: isHeld('dash', pad),
           jumpPressed: pressed.has('jump'), dashPressed: pressed.has('dash'),
@@ -1050,10 +1062,10 @@
     } else {
       acc = 0; pressed.clear();
     }
-    updateEffects(dt);
-    draw(acc / C.DT);
+    if (!(DL && DL.frozen)) updateEffects(dt);
+    draw(DL && DL.frozen ? 1 : acc / C.DT);
     uiPressed.clear();
-    requestAnimationFrame(frame);
+    if (!(DL && DL.manual)) requestAnimationFrame(frame);
   }
 
   function updateEffects(dt) {
@@ -1463,7 +1475,7 @@
   }
 
   // Expose a tiny hook for automated browser tests (start a level, read state).
-  window.__driftlight = { startLevel: i => startLevel(i), get sim() { return sim; }, get mode() { return mode; } };
+  window.__driftlight = { startLevel: i => startLevel(i), tick: now => frame(now), get sim() { return sim; }, get mode() { return mode; } };
 
   // Optional deep links: #level=3 jumps straight into a level, #select opens level select.
   if (/touch/.test(location.hash)) { touchUsed = true; resize(); }   // preview the on-screen controls on desktop

@@ -4,12 +4,14 @@ A 2D precision platformer built from scratch in vanilla JavaScript and HTML5 Can
 
 Most of the work went into the **mechanics and game feel**: the controls are built the way modern platformers build them, and an automated solver proves every level can be beaten with the real physics.
 
-![Title](docs/title.png)
+[![Driftlight: play it in your browser](docs/og.png)](https://idocohenman-del.github.io/driftlight/)
 
 | | |
 |---|---|
-| ![Level 1](docs/level1.png) | ![Level 4](docs/level4.png) |
-| ![Level 5](docs/level5.png) | ![Level 9](docs/level9.png) |
+| ![Dashing through level 9](docs/level9.png) | ![The first dash, level 5](docs/dash.png) |
+| ![Springs, level 6](docs/springs.png) | ![Moving platforms, level 8](docs/platforms.png) |
+
+*Real frames from the game: `tools/capture.py` replays the solver's inputs and freezes the game mid-move.*
 
 ## Play
 
