@@ -13,7 +13,7 @@ Most of the work went into the **mechanics and game feel**: the controls are bui
 
 ## Play
 
-**Play online:** https://idocohenman-del.github.io/driftlight/ (or open `index.html` in any modern browser; nothing to install).
+Open `index.html` in any modern browser. Nothing to install.
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
@@ -24,6 +24,8 @@ Most of the work went into the **mechanics and game feel**: the controls are bui
 | Pause | Esc, P, Enter | Start |
 | Restart level | R | Select |
 | Sound on / off | M | |
+
+On phones and tablets, on-screen controls appear as soon as you touch the screen: a d-pad bottom-left, JUMP and DASH bottom-right, and pause at the top.
 
 Deep links for testing: `index.html#level=4` starts a level directly, `#select` opens level select.
 
@@ -50,7 +52,7 @@ All tuning lives in one `C` block at the top of `src/sim.js` (units: pixels and 
 | Spikes, checkpoints | Instant respawn at the last checkpoint after a short hit-stop | |
 | Collision | Integer positions with sub-pixel remainders, resolved one pixel at a time, so nothing can tunnel through a wall even at dash speed | |
 
-Abilities unlock as you progress: levels 1–3 teach running and jumping only, level 4 introduces the wall jump, and level 5 introduces the dash.
+Abilities unlock as you progress: levels 1–3 teach running and jumping only, level 4 introduces the wall jump, and level 5 introduces the dash. *Spring Season* and *Along for the Ride* switch the dash off again, so you have to use the springs and the moving platforms (which share a synchronised 4-second cycle).
 
 ## Game feel
 
@@ -58,7 +60,7 @@ Squash and stretch on jumps and landings, dust and dash-trail particles, a death
 
 ## Content
 
-9 handcrafted levels, each teaching one idea before combining them: *First Light*, *Hold to Soar*, *Leap of Faith*, *Wall Talk*, *Burst*, *Spring Season*, *Crumbling Ground*, *Along for the Ride* and the scrolling finale *Driftlight*, which has a checkpoint. There's a title screen, level select with unlocks, a pause menu, a per-level timer and death counter, gems to collect, best times saved in the browser, and an end screen.
+9 handcrafted levels, each teaching one idea before combining them: *First Light*, *Hold to Soar*, *Leap of Faith*, *Wall Talk*, *Burst*, *Spring Season*, *Crumbling Ground*, *Along for the Ride* and the scrolling finale *Driftlight*, which has a checkpoint. There's a title screen, level select with unlocks, a pause menu, a per-level timer and death counter, gems to collect, best times saved in the browser, and an end screen. Every level has gold and silver medal times, set from the solver's finish times with room for humans; your best medal shows in level select.
 
 ## Architecture
 

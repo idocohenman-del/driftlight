@@ -4,6 +4,10 @@
   'use strict';
   const { C, TILE, LEVELS, TILES } = Sim;
   const VIEW_W = 320, VIEW_H = 180;
+  // Medal targets in seconds (gold, silver), set from the solver's finish times with room for humans.
+  const MEDALS = [[7, 14], [7, 14], [7, 14], [10, 20], [6, 12], [9, 18], [4, 8], [7, 14], [9, 18]];
+  const medalFor = (i, t) => t === undefined ? null : t <= MEDALS[i][0] ? 'gold' : t <= MEDALS[i][1] ? 'silver' : 'bronze';
+  const MEDAL_COLOR = { gold: '#ffd54a', silver: '#d6dcef', bronze: '#d08a52' };
 
   // ---------------------------------------------------------------------------------------------
   // Canvas setup: the world is drawn at 320x180 and scaled up by a whole number for crisp pixels.
@@ -103,6 +107,37 @@
   window.addEventListener('keyup', e => held.delete(e.code));
   window.addEventListener('blur', () => held.clear());
 
+  // Touch controls: a d-pad bottom-left, jump and dash bottom-right, pause top-right.
+  // Buttons are laid out in the 320x180 world space so they scale with the game.
+  const TOUCH_BTNS = [
+    { a: 'left', x: 6, y: 132, w: 22, h: 22, label: '<' }, { a: 'right', x: 50, y: 132, w: 22, h: 22, label: '>' },
+    { a: 'up', x: 28, y: 112, w: 22, h: 20, label: '^' }, { a: 'down', x: 28, y: 154, w: 22, h: 20, label: 'v' },
+    { a: 'dash', x: 246, y: 140, w: 30, h: 30, label: 'DASH' }, { a: 'jump', x: 282, y: 124, w: 32, h: 32, label: 'JUMP' },
+    { a: 'pause', x: 158, y: 2, w: 20, h: 12, label: 'II' },
+  ];
+  let touchUsed = false;
+  const touchHeld = {};
+  function touchToView(t) {
+    const r = screen.getBoundingClientRect(), dpr = screen.width / r.width;
+    return { x: ((t.clientX - r.left) * dpr - offX) / scale, y: ((t.clientY - r.top) * dpr - offY) / scale };
+  }
+  function hitButton(v) {
+    // generous hit boxes: 6 px of slack around each button
+    return TOUCH_BTNS.find(b => v.x >= b.x - 6 && v.x <= b.x + b.w + 6 && v.y >= b.y - 6 && v.y <= b.y + b.h + 6);
+  }
+  function syncTouches(e) {
+    e.preventDefault();
+    touchUsed = true;
+    const now = {};
+    for (const t of e.touches) { const b = hitButton(touchToView(t)); if (b) now[b.a] = true; }
+    for (const a of Object.keys(now)) if (!touchHeld[a]) { pressed.add(a); uiPressed.add(a); }
+    for (const k of Object.keys(touchHeld)) delete touchHeld[k];
+    Object.assign(touchHeld, now);
+    // A tap anywhere that isn't a button works like "jump" in menus.
+    if (e.type === 'touchstart' && mode !== 'play' && Object.keys(now).length === 0) uiPressed.add('jump');
+  }
+  for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) screen.addEventListener(ev, syncTouches, { passive: false });
+
   let padPrev = {};
   function readPad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -118,7 +153,7 @@
     padPrev = st;
     return st;
   }
-  function isHeld(action, pad) { return KEYS[action].some(k => held.has(k)) || !!(pad && pad[action]); }
+  function isHeld(action, pad) { return KEYS[action].some(k => held.has(k)) || !!(pad && pad[action]) || !!touchHeld[action]; }
 
   // ---------------------------------------------------------------------------------------------
   // Game state
@@ -515,7 +550,26 @@
     drawUI();
   }
 
+  function drawTouch() {
+    if (!touchUsed) return;
+    for (const b of TOUCH_BTNS) {
+      if (b.a === 'pause' && mode !== 'play') continue;
+      if (mode !== 'play' && mode !== 'select' && (b.a === 'dash')) continue;
+      const on = touchHeld[b.a];
+      sctx.fillStyle = on ? 'rgba(111,247,210,0.35)' : 'rgba(255,255,255,0.12)';
+      sctx.fillRect(offX + b.x * scale, offY + b.y * scale, b.w * scale, b.h * scale);
+      sctx.strokeStyle = 'rgba(255,255,255,0.35)'; sctx.lineWidth = Math.max(1, scale / 2);
+      sctx.strokeRect(offX + b.x * scale, offY + b.y * scale, b.w * scale, b.h * scale);
+      text(b.label, b.x + b.w / 2, b.y + b.h / 2, b.label.length > 2 ? 4.5 : 7, P.text, 'center', 0.8);
+    }
+  }
+
   function drawUI() {
+    drawUIInner();
+    drawTouch();
+  }
+
+  function drawUIInner() {
     const mute = save.muted ? 'M: sound off' : 'M: sound on';
     if (mode === 'title') {
       const bob = Math.sin(titleT * 2) * 2;
@@ -523,7 +577,7 @@
       text('a precision platformer', VIEW_W / 2, 80, 6, P.accent, 'center');
       text('Press Z / Space to start', VIEW_W / 2, 118, 7, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
       text('Move: arrows/WASD   Jump: Z/Space   Dash: X/Shift   Pause: Esc', VIEW_W / 2, 150, 4.5, P.dim, 'center');
-      text('Gamepad supported   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
+      text('Gamepad and touch supported   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
       return;
     }
     if (mode === 'select') {
@@ -540,6 +594,8 @@
         text(locked ? 'locked' : L.name, x + 14, y + 7, 4.6, locked ? P.dim : P.text);
         if (!locked) {
           text('best ' + fmt(save.best[i]), x + 5, y + 18, 4.3, P.dim);
+          const md = medalFor(i, save.best[i]);
+          if (md) text('\u25CF', x + 70, y + 18, 6, MEDAL_COLOR[md], 'right');
           const total = (L.map.join('').match(/o/g) || []).length;
           text(`gems ${save.gems[i] || 0}/${total}`, x + 5, y + 27, 4.3, (save.gems[i] || 0) === total ? P.gem : P.dim);
         }
@@ -579,7 +635,10 @@
       text('LEVEL CLEAR', VIEW_W / 2, 50, 9, P.accent, 'center');
       text('time   ' + fmt(c.time) + (c.newBest ? '  new best!' : ''), 96, 70, 5.5, c.newBest ? P.exit : P.text);
       text('best   ' + fmt(c.best), 96, 82, 5.5, P.dim);
+      const md = medalFor(c.i, c.time);
       text(`deaths ${c.deaths}`, 96, 94, 5.5, P.text);
+      text(`${md} medal`, 224, 94, 5.5, MEDAL_COLOR[md], 'right');
+      text(`gold ${MEDALS[c.i][0]}s  silver ${MEDALS[c.i][1]}s`, 224, 106, 4.2, P.dim, 'right');
       text(`gems   ${c.gems}/${c.total}`, 96, 106, 5.5, c.gems === c.total ? P.gem : P.text);
       text(c.i + 1 < LEVELS.length ? 'Z: next level   R: retry' : 'Z: finish   R: retry', VIEW_W / 2, 128, 5, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
     } else if (mode === 'end') {
@@ -599,6 +658,7 @@
   window.__driftlight = { startLevel: i => startLevel(i), get sim() { return sim; }, get mode() { return mode; } };
 
   // Optional deep links: #level=3 jumps straight into a level, #select opens level select.
+  if (/touch/.test(location.hash)) touchUsed = true;   // preview the on-screen controls on desktop
   const m = /level=(\d+)/.exec(location.hash);
   if (m) { const i = Math.min(LEVELS.length, Math.max(1, +m[1])) - 1; save.unlocked = Math.max(save.unlocked, i + 1); startLevel(i); }
   else if (location.hash === '#select') mode = 'select';

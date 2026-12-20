@@ -352,7 +352,7 @@ console.log('Levels (solver plays each one with the real physics)');
 const solutions = {};
 LEVELS.forEach((L, i) => {
   test(`level ${i + 1} "${L.name}" can be completed`, () => {
-    const r = solve(i, 60000);
+    const r = solve(i, 200000);
     assert(r.ok, 'no solution found after ' + r.expanded + ' search nodes');
     solutions[i] = r.path;
     console.log(`           solved in ${r.time.toFixed(2)} s of game time (${r.expanded} nodes searched)`);

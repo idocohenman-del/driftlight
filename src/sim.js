@@ -206,7 +206,7 @@
       ],
     },
     {
-      name: 'Spring Season', hint: 'Springs launch you and refill your dash. Hold down to drop through thin platforms',
+      name: 'Spring Season', dash: false, hint: 'No dash here: springs launch you high. Hold down to drop through thin platforms',
       map: [
         '########################################',
         '#                                      #',
@@ -262,7 +262,7 @@
       ],
     },
     {
-      name: 'Along for the Ride', hint: 'Moving platforms carry you. Time your jumps',
+      name: 'Along for the Ride', dash: false, hint: 'No dash here: ride the moving platforms and time your jumps',
       map: [
         '########################################',
         '#                                      #',
@@ -289,9 +289,10 @@
         '#######################################',
       ],
       platforms: [
+        // All three share a 4 s cycle and are offset so each one arrives as you reach it.
         { x: 8, y: 17, w: 4, ex: 18, ey: 17, period: 4.0 },
-        { x: 20, y: 15, w: 4, ex: 20, ey: 9, period: 3.6 },
-        { x: 25, y: 11, w: 3, ex: 31, ey: 13, period: 3.2 },
+        { x: 20, y: 15, w: 4, ex: 20, ey: 9, period: 4.0, offset: 0.5 },
+        { x: 25, y: 11, w: 3, ex: 31, ey: 13, period: 4.0 },
       ],
     },
     {
@@ -349,7 +350,7 @@
     }
     const platforms = (def.platforms || []).map(p => ({
       x0: p.x * TILE, y0: p.y * TILE, x1: p.ex * TILE, y1: p.ey * TILE,
-      w: p.w * TILE, h: 4, period: p.period,
+      w: p.w * TILE, h: 4, period: p.period, offset: p.offset || 0,
     }));
     const abilities = { walljump: def.walljump !== false, dash: def.dash !== false };
     return { name: def.name, hint: def.hint, w, h, tiles, gems, checkpoints, start, exit, platforms, abilities };
@@ -506,7 +507,7 @@
       const m = s.platforms[i];
       const riding = !p.dead && platformBelow(s, p.x, p.y) === i;
       // Smooth back-and-forth along the path (cosine easing at the ends).
-      const phase = (1 - Math.cos((s.time / m.period) * Math.PI * 2)) / 2;
+      const phase = (1 - Math.cos((s.time / m.period + m.offset) * Math.PI * 2)) / 2;
       const tx = m.x0 + (m.x1 - m.x0) * phase, ty = m.y0 + (m.y1 - m.y0) * phase;
       m.rx += tx - (m.x + m.rx); m.ry += ty - (m.y + m.ry);
       const dx = Math.round(m.rx), dy = Math.round(m.ry);
