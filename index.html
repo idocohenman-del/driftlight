@@ -768,6 +768,7 @@
   world.width = VIEW_W; world.height = VIEW_H;
   const wctx = world.getContext('2d');
   let scale = 3, offX = 0, offY = 0;
+  let TOUCH_BTNS = [], touchZone = 'overlay', touchUsed = false;   // touch layout (see layoutTouch)
 
   function resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -777,6 +778,12 @@
     screen.style.width = w + 'px'; screen.style.height = h + 'px';
     offX = Math.floor((screen.width - VIEW_W * scale) / 2);
     offY = Math.floor((screen.height - VIEW_H * scale) / 2);
+    // Phones in portrait: pin the game to the top so the whole area below it is free for thumbs.
+    if (isTouchDevice() && screen.height > screen.width) offY = Math.floor(Math.min(offY, 24 * dpr));
+    if (typeof layoutTouch === 'function') layoutTouch();
+  }
+  function isTouchDevice() {
+    return touchUsed || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
   }
   window.addEventListener('resize', resize);
   resize();
@@ -856,29 +863,60 @@
   window.addEventListener('keyup', e => held.delete(e.code));
   window.addEventListener('blur', () => held.clear());
 
-  // Touch controls: a d-pad bottom-left, jump and dash bottom-right, pause top-right.
-  // Buttons are laid out in the 320x180 world space so they scale with the game.
-  const TOUCH_BTNS = [
-    { a: 'left', x: 6, y: 132, w: 22, h: 22, label: '<' }, { a: 'right', x: 50, y: 132, w: 22, h: 22, label: '>' },
-    { a: 'up', x: 28, y: 112, w: 22, h: 20, label: '^' }, { a: 'down', x: 28, y: 154, w: 22, h: 20, label: 'v' },
-    { a: 'dash', x: 246, y: 140, w: 30, h: 30, label: 'DASH' }, { a: 'jump', x: 282, y: 124, w: 32, h: 32, label: 'JUMP' },
-    { a: 'pause', x: 158, y: 2, w: 20, h: 12, label: 'II' },
-  ];
-  let touchUsed = false;
+  // Touch controls. Buttons live in screen pixels and are placed in the free space around the game:
+  //  - portrait phones: the zone below the game (the game is pinned to the top),
+  //  - landscape phones with side bars: the bars left and right of the game,
+  //  - otherwise: small, semi-transparent, in the corners over the game.
   const touchHeld = {};
-  function touchToView(t) {
+  function layoutTouch() {
+    const W = screen.width, H = screen.height;
+    const gameBottom = offY + VIEW_H * scale;
+    const below = H - gameBottom, side = offX;
+    const btns = [];
+    const pad = (cx, cy, s) => {            // d-pad centred at (cx, cy) with button size s
+      btns.push({ a: 'up', x: cx - s / 2, y: cy - s * 1.5, w: s, h: s, label: '\u25B2' },
+        { a: 'down', x: cx - s / 2, y: cy + s * 0.5, w: s, h: s, label: '\u25BC' },
+        { a: 'left', x: cx - s * 1.5, y: cy - s / 2, w: s, h: s, label: '\u25C0' },
+        { a: 'right', x: cx + s * 0.5, y: cy - s / 2, w: s, h: s, label: '\u25B6' });
+    };
+    if (below >= Math.min(W, H) * 0.45) {
+      touchZone = 'below';
+      const s = Math.min(below / 3.6, W / 7.5);
+      const cy = gameBottom + below * 0.5;
+      pad(s * 1.9, cy, s);
+      btns.push({ a: 'dash', x: W - s * 3.4, y: cy - s * 0.1, w: s * 1.3, h: s * 1.3, label: 'DASH' },
+        { a: 'jump', x: W - s * 1.85, y: cy - s * 1.05, w: s * 1.5, h: s * 1.5, label: 'JUMP' },
+        { a: 'pause', x: W / 2 - s * 0.5, y: H - s * 0.9, w: s, h: s * 0.7, label: 'II' });
+    } else if (side >= W * 0.12) {
+      touchZone = 'side';
+      const s = Math.min(side / 3.3, H / 6);
+      pad(side / 2, H * 0.62, s);
+      btns.push({ a: 'jump', x: W - side / 2 - s * 0.75, y: H * 0.62 - s * 1.6, w: s * 1.5, h: s * 1.5, label: 'JUMP' },
+        { a: 'dash', x: W - side / 2 - s * 0.65, y: H * 0.62 + s * 0.2, w: s * 1.3, h: s * 1.3, label: 'DASH' },
+        { a: 'pause', x: W - side / 2 - s * 0.5, y: s * 0.4, w: s, h: s * 0.7, label: 'II' });
+    } else {
+      touchZone = 'overlay';
+      const s = Math.min(W, H) / 9;
+      pad(s * 1.7, H - s * 1.7, s);
+      btns.push({ a: 'dash', x: W - s * 3.1, y: H - s * 1.5, w: s * 1.2, h: s * 1.2, label: 'DASH' },
+        { a: 'jump', x: W - s * 1.6, y: H - s * 2.4, w: s * 1.4, h: s * 1.4, label: 'JUMP' },
+        { a: 'pause', x: W / 2 - s * 0.45, y: s * 0.2, w: s * 0.9, h: s * 0.6, label: 'II' });
+    }
+    TOUCH_BTNS = btns;
+  }
+  function touchToScreen(t) {
     const r = screen.getBoundingClientRect(), dpr = screen.width / r.width;
-    return { x: ((t.clientX - r.left) * dpr - offX) / scale, y: ((t.clientY - r.top) * dpr - offY) / scale };
+    return { x: (t.clientX - r.left) * dpr, y: (t.clientY - r.top) * dpr };
   }
   function hitButton(v) {
-    // generous hit boxes: 6 px of slack around each button
-    return TOUCH_BTNS.find(b => v.x >= b.x - 6 && v.x <= b.x + b.w + 6 && v.y >= b.y - 6 && v.y <= b.y + b.h + 6);
+    // generous hit boxes: a quarter of a button of slack around each one
+    return TOUCH_BTNS.find(b => { const m = b.w * 0.25; return v.x >= b.x - m && v.x <= b.x + b.w + m && v.y >= b.y - m && v.y <= b.y + b.h + m; });
   }
   function syncTouches(e) {
     e.preventDefault();
-    touchUsed = true;
+    if (!touchUsed) { touchUsed = true; resize(); }
     const now = {};
-    for (const t of e.touches) { const b = hitButton(touchToView(t)); if (b) now[b.a] = true; }
+    for (const t of e.touches) { const b = hitButton(touchToScreen(t)); if (b) now[b.a] = true; }
     for (const a of Object.keys(now)) if (!touchHeld[a]) { pressed.add(a); uiPressed.add(a); }
     for (const k of Object.keys(touchHeld)) delete touchHeld[k];
     Object.assign(touchHeld, now);
@@ -1316,15 +1354,21 @@
 
   function drawTouch() {
     if (!touchUsed) return;
+    const overlay = touchZone === 'overlay';
     for (const b of TOUCH_BTNS) {
       if (b.a === 'pause' && mode !== 'play') continue;
-      if (mode !== 'play' && mode !== 'select' && (b.a === 'dash')) continue;
       const on = touchHeld[b.a];
-      sctx.fillStyle = on ? 'rgba(111,247,210,0.35)' : 'rgba(255,255,255,0.12)';
-      sctx.fillRect(offX + b.x * scale, offY + b.y * scale, b.w * scale, b.h * scale);
-      sctx.strokeStyle = 'rgba(255,255,255,0.35)'; sctx.lineWidth = Math.max(1, scale / 2);
-      sctx.strokeRect(offX + b.x * scale, offY + b.y * scale, b.w * scale, b.h * scale);
-      text(b.label, b.x + b.w / 2, b.y + b.h / 2, b.label.length > 2 ? 4.5 : 7, P.text, 'center', 0.8);
+      const r = Math.min(b.w, b.h) * 0.22;
+      sctx.beginPath();
+      if (sctx.roundRect) sctx.roundRect(b.x, b.y, b.w, b.h, r); else sctx.rect(b.x, b.y, b.w, b.h);
+      sctx.fillStyle = on ? 'rgba(111,247,210,0.45)' : overlay ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.08)';
+      sctx.fill();
+      sctx.strokeStyle = on ? 'rgba(111,247,210,0.9)' : 'rgba(167,159,214,0.55)';
+      sctx.lineWidth = Math.max(1.5, b.w * 0.03); sctx.stroke();
+      sctx.fillStyle = on ? '#ffffff' : 'rgba(244,241,255,0.85)';
+      sctx.font = `bold ${Math.round(Math.min(b.w, b.h) * (b.label.length > 2 ? 0.24 : 0.38))}px ui-monospace, Menlo, Consolas, monospace`;
+      sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
+      sctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
     }
   }
 
@@ -1422,7 +1466,7 @@
   window.__driftlight = { startLevel: i => startLevel(i), get sim() { return sim; }, get mode() { return mode; } };
 
   // Optional deep links: #level=3 jumps straight into a level, #select opens level select.
-  if (/touch/.test(location.hash)) touchUsed = true;   // preview the on-screen controls on desktop
+  if (/touch/.test(location.hash)) { touchUsed = true; resize(); }   // preview the on-screen controls on desktop
   const m = /level=(\d+)/.exec(location.hash);
   if (m) { const i = Math.min(LEVELS.length, Math.max(1, +m[1])) - 1; save.unlocked = Math.max(save.unlocked, i + 1); startLevel(i); }
   else if (location.hash === '#select') mode = 'select';
