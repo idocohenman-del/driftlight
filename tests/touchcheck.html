@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Driftlight touch QA</title>
+<meta name="robots" content="noindex">
+<style>
+ body { background:#111; color:#ddd; font:13px ui-monospace,Menlo,monospace; margin:8px; }
+ iframe { border:1px solid #555; display:block; float:left; margin-right:10px; } .pass { color:#6ff7d2 } .fail { color:#ff6b8b }
+ #status { font-size:16px; }
+</style></head><body>
+<div id="status">running...</div>
+<iframe id="game"></iframe>
+<ol id="out"></ol>
+<script>
+// Loads the real ../index.html in a phone-sized frame (?w=390&h=844), forces the touch controls (#touch)
+// and dispatches synthetic touch events at the button centres and at diagonal d-pad points.
+(async function () {
+  const q = new URLSearchParams(location.search), W = +(q.get('w') || 390), H = +(q.get('h') || 844);
+  const fr = document.getElementById('game'); fr.width = W; fr.height = H;
+  const out = document.getElementById('out'), st = document.getElementById('status');
+  let pass = 0, fail = 0;
+  const note = (ok, m) => { const li = document.createElement('li'); li.className = ok ? 'pass' : 'fail'; li.textContent = (ok ? 'PASS ' : 'FAIL ') + m; out.appendChild(li); ok ? pass++ : fail++; };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let gw, DL, canvas;
+  async function load(hash) {
+    await new Promise(r => { fr.onload = r; fr.src = '../index.html?t=' + Date.now() + hash; });
+    gw = fr.contentWindow; DL = gw.__driftlight; canvas = gw.document.getElementById('game'); await sleep(250);
+  }
+  const dpr = () => canvas.width / canvas.getBoundingClientRect().width;
+  const btn = a => DL.touch.buttons.find(b => b.a === a);
+  const centre = a => { const b = btn(a); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+  const padAt = deg => { const p = DL.touch.pad, r = p.s * 1.2, t = deg * Math.PI / 180; return { x: p.cx + Math.cos(t) * r, y: p.cy + Math.sin(t) * r }; };
+  let real = 0, fake = 0;
+  function touch(type, pts) {
+    const k = dpr(), list = pts.map((v, i) => ({ identifier: i, target: canvas, clientX: v.x / k, clientY: v.y / k }));
+    let ev;
+    try {
+      const touches = list.map(t => new gw.Touch(t));
+      ev = new gw.TouchEvent(type, { touches, targetTouches: touches, changedTouches: touches, bubbles: true, cancelable: true }); real++;
+    } catch (e) { ev = new gw.Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(ev, 'touches', { value: list }); fake++; }
+    canvas.dispatchEvent(ev);
+  }
+  const frames = n => new Promise(r => { let k = 0; const f = () => (++k >= n ? r() : gw.requestAnimationFrame(f)); gw.requestAnimationFrame(f); });
+  async function tap(pts) { touch('touchstart', pts); await frames(2); touch('touchend', []); await frames(2); }
+  try {
+    // layout
+    await load('#touch#level=1'); await frames(3);
+    const T = DL.touch, gameBottom = T.offY + T.gameH;
+    note(true, `layout ${W}x${H}: zone=${T.zone}, game ${T.gameW}x${T.gameH} at (${T.offX},${T.offY}), dpr ${dpr()}`);
+    if (H > W) note(T.zone === 'below' && T.buttons.every(b => b.y >= gameBottom), 'portrait: every control is below the game (none covers it)');
+    else note(T.buttons.every(b => b.x + b.w <= T.offX || b.x >= T.offX + T.gameW || T.zone === 'overlay'), `landscape: controls in side bars (zone ${T.zone})`);
+    note(T.buttons.every(b => b.x >= 0 && b.y >= 0 && b.x + b.w <= canvas.width && b.y + b.h <= canvas.height), 'every control is on screen');
+    // jump
+    let y0 = DL.sim.player.y; touch('touchstart', [centre('jump')]); await frames(8);
+    note(DL.touch.held.jump && DL.sim.player.y < y0 - 3, `JUMP: held=${!!DL.touch.held.jump}, rose ${(y0 - DL.sim.player.y).toFixed(1)} px`);
+    touch('touchend', []); await frames(60);
+    // locked dash in level 1
+    await sleep(100); touch('touchstart', [centre('dash')]); await frames(3);
+    note(DL.banner === 'NO DASH IN THIS LEVEL' && !(DL.sim.player.dashing > 0), `level 1 DASH: banner "${DL.banner}", dashing=${DL.sim.player.dashing > 0}`);
+    touch('touchend', []); await frames(2);
+    // run right with the d-pad
+    const x0 = DL.sim.player.x; touch('touchstart', [centre('right')]); await frames(30); touch('touchend', []); await frames(2);
+    note(DL.sim.player.x > x0 + 10, `d-pad RIGHT moves: +${(DL.sim.player.x - x0).toFixed(1)} px`);
+    // pause / resume / restart
+    await tap([centre('pause')]); note(DL.mode === 'pause', 'II pauses: mode ' + DL.mode);
+    await tap([centre('pause')]); note(DL.mode === 'play', 'II again resumes: mode ' + DL.mode);
+    await frames(30); const tBefore = DL.sim.time;
+    await tap([centre('pause')]); await tap([centre('down')]); await tap([centre('jump')]);
+    note(DL.mode === 'play' && DL.sim.time < tBefore && DL.sim.time < 0.2, `pause menu > Restart level: t ${tBefore.toFixed(2)} -> ${DL.sim.time.toFixed(2)}`);
+    await tap([centre('pause')]); await tap([centre('down')]); await tap([centre('down')]); await tap([centre('down')]);
+    const m0 = DL.save.muted; await tap([centre('jump')]);
+    note(DL.save.muted !== m0, `pause menu > Sound toggles: muted ${m0} -> ${DL.save.muted}`);
+    await tap([centre('pause')]);
+    // dash in level 5: straight and diagonal up-right
+    await load('#touch#level=5'); await frames(20);
+    touch('touchstart', [padAt(0), centre('dash')]); await frames(3);
+    let p = DL.sim.player;
+    note(p.dashDX === 1 && p.dashDY === 0 && !p.canDash, `level 5 DASH + RIGHT: dir (${p.dashDX}, ${p.dashDY})`);
+    touch('touchend', []); await frames(90);
+    touch('touchstart', [padAt(-45)]); await frames(2);
+    note(DL.touch.held.up && DL.touch.held.right, 'd-pad between UP and RIGHT holds both: ' + JSON.stringify(DL.touch.held));
+    touch('touchmove', [padAt(-45), centre('dash')]); await frames(3);
+    p = DL.sim.player;
+    note(p.dashDX > 0.7 && p.dashDY < -0.7, `level 5 DASH + UP-RIGHT: dir (${p.dashDX.toFixed(3)}, ${p.dashDY.toFixed(3)})`);
+    touch('touchend', []); await frames(2);
+    // menus: title tap -> select -> tap starts a level
+    await load('#touch'); await frames(3);
+    note(DL.mode === 'title', 'title screen: mode ' + DL.mode);
+    await tap([{ x: canvas.width / 2, y: (DL.touch.offY + DL.touch.gameH / 2) }]); note(DL.mode === 'select', 'tap on title -> level select: ' + DL.mode);
+    await tap([centre('dash')]); note(DL.mode === 'title', 'DASH in level select -> back to title: ' + DL.mode);
+    await tap([{ x: canvas.width / 2, y: DL.touch.offY + 20 }]); await tap([{ x: canvas.width / 2, y: DL.touch.offY + 20 }]);
+    note(DL.mode === 'play', 'tap, tap -> playing level ' + (DL.sim && DL.sim.levelIndex + 1));
+    await frames(20); note(DL.sim.player.onGround, 'the tap that started the level did not make the player jump');
+    note(true, `events: ${real} real TouchEvents, ${fake} fallback events`);
+  } catch (e) { note(false, 'error: ' + e.message); }
+  st.innerHTML = `<b class="${fail ? 'fail' : 'pass'}">${fail ? 'FAIL' : 'PASS'}: ${pass} passed, ${fail} failed</b> (${W}x${H})`;
+  document.title = st.textContent;
+})();
+</script></body></html>

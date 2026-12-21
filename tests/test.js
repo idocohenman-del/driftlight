@@ -334,6 +334,8 @@ function solve(levelIndex, limit) {
     for (let ai = 0; ai < ACTIONS.length; ai++) {
       const a = ACTIONS[ai];
       if (a.dash && (!n.s.player.canDash || !n.s.lvl.abilities.dash)) continue;
+      // Keyboard-legal only: "keep holding jump" needs jump to be held already (a key can't be held without pressing it).
+      if (a.jump === 2 && !(n.path.length && ACTIONS[n.path[n.path.length - 1]].jump > 0)) continue;
       const c = structuredClone(n.s);
       applyMacro(c, a);
       if (c.player.dead || c.deaths > 0) continue;
@@ -358,6 +360,97 @@ test('index.html boots without errors (desktop, phone portrait, phone landscape,
       assert(g.DL.mode, 'no mode after boot ' + hash);
     }
   }
+});
+
+// Phone-sized touch tests: real game.js, fake DOM, synthetic touches at real device pixel ratios.
+function phone(w, h, hash) {
+  const g = boot(hash || '#touch', { w, h, dpr: 3, coarse: true });
+  let now = 0;
+  g.frames = n => { for (let i = 0; i < (n || 1); i++) { now += 1000 / 60; g.DL.tick(now); } };
+  const T = () => g.DL.touch, dpr = 3;
+  g.btn = a => T().buttons.find(b => b.a === a);
+  g.centre = a => { const b = g.btn(a); return { x: b.x + b.w / 2, y: b.y + b.h / 2 }; };
+  g.padAt = deg => { const p = T().pad, r = p.s * 1.2, t = deg * Math.PI / 180; return { x: p.cx + Math.cos(t) * r, y: p.cy + Math.sin(t) * r }; };
+  g.touch = (type, pts) => g.fire('canvas:' + type, { type, preventDefault() {}, touches: pts.map(v => ({ clientX: v.x / dpr, clientY: v.y / dpr })) });
+  g.tap = pts => { g.touch('touchstart', pts); g.frames(1); g.touch('touchend', []); g.frames(1); };
+  return g;
+}
+test('portrait phone: controls sit entirely below the game, inside the screen', () => {
+  for (const [w, h] of [[390, 844], [375, 667], [360, 800], [430, 932]]) {
+    const g = phone(w, h); g.frames(2); const t = g.DL.touch;
+    assert(t.zone === 'below', `${w}x${h} zone ${t.zone}`);
+    const gameBottom = t.offY + t.gameH;
+    for (const b of t.buttons) {
+      assert(b.y >= gameBottom, `${w}x${h} ${b.a} top ${b.y.toFixed(0)} above game bottom ${gameBottom}`);
+      assert(b.x >= 0 && b.x + b.w <= w * 3 && b.y + b.h <= h * 3, `${w}x${h} ${b.a} off screen`);
+    }
+  }
+});
+test('landscape phone (844x390): controls in the side bars, not over the game', () => {
+  const g = phone(844, 390); g.frames(2); const t = g.DL.touch;
+  assert(t.zone === 'side', 'zone ' + t.zone);
+  for (const b of t.buttons) assert(b.x + b.w <= t.offX || b.x >= t.offX + t.gameW, b.a + ' overlaps the game');
+});
+test('touch: title tap -> level select -> tap starts level 1 without a stray jump', () => {
+  const g = phone(390, 844); g.frames(2);
+  g.tap([{ x: 600, y: 300 }]); assert(g.DL.mode === 'select', 'mode ' + g.DL.mode);
+  g.tap([g.centre('jump')]); assert(g.DL.mode === 'play' && g.DL.sim.levelIndex === 0, 'mode ' + g.DL.mode);
+  g.frames(20); assert(g.DL.sim.player.onGround, 'player jumped from the menu tap');
+});
+test('touch: JUMP jumps, PAUSE pauses and II resumes, restart from the pause menu', () => {
+  const g = phone(390, 844, '#touch#level=1'); g.frames(10);
+  const y0 = g.DL.sim.player.y;
+  g.touch('touchstart', [g.centre('jump')]); g.frames(6);
+  assert(g.DL.touch.held.jump && g.DL.sim.player.y < y0 - 3, 'no jump');
+  g.touch('touchend', []); g.frames(60);
+  g.tap([g.centre('pause')]); assert(g.DL.mode === 'pause', 'not paused');
+  g.tap([g.centre('pause')]); assert(g.DL.mode === 'play', 'II did not resume');
+  g.touch('touchstart', [g.centre('right')]); g.frames(60); g.touch('touchend', []); g.frames(1);
+  assert(g.DL.sim.time > 1, 'time ' + g.DL.sim.time);
+  g.tap([g.centre('pause')]); g.tap([g.centre('down')]); g.tap([g.centre('jump')]);   // "Restart level"
+  assert(g.DL.mode === 'play' && g.DL.sim.time < 0.1, 'restart failed, t=' + g.DL.sim.time);
+});
+test('touch: DASH in level 1 is locked and shows "NO DASH IN THIS LEVEL"', () => {
+  const g = phone(390, 844, '#touch#level=1'); g.frames(400);   // let the hint run out
+  g.touch('touchstart', [g.centre('dash')]); g.frames(3);
+  assert(g.DL.banner === 'NO DASH IN THIS LEVEL', 'banner "' + g.DL.banner + '"');
+  assert(!(g.DL.sim.player.dashing > 0), 'dashed in a no-dash level');
+});
+for (const [w, h] of [[390, 844], [844, 390]]) {
+  test(`touch ${w}x${h}: DASH in level 5 dashes, right and diagonally up-right (8-way d-pad)`, () => {
+    const g = phone(w, h, '#touch#level=5'); g.frames(30);
+    g.touch('touchstart', [g.padAt(0), g.centre('dash')]); g.frames(2);
+    let p = g.DL.sim.player;
+    assert(p.dashing > 0 && p.dashDX === 1 && p.dashDY === 0, `straight dash dx=${p.dashDX} dy=${p.dashDY}`);
+    g.touch('touchend', []); g.frames(90);
+    assert(g.DL.sim.player.canDash, 'dash not refilled');
+    g.touch('touchstart', [g.padAt(-45)]); g.frames(1);
+    assert(g.DL.touch.held.up && g.DL.touch.held.right, 'diagonal not held: ' + JSON.stringify(g.DL.touch.held));
+    g.touch('touchmove', [g.padAt(-45), g.centre('dash')]); g.frames(2);
+    p = g.DL.sim.player;
+    assert(p.dashing > 0 && p.dashDX > 0.7 && p.dashDY < -0.7, `diagonal dash dx=${p.dashDX} dy=${p.dashDY}`);
+  });
+}
+test('level 7 does not announce "NEW: DASH" again (dash was already learned in level 5)', () => {
+  const g = boot('#level=7'); g.DL.tick(16); assert(g.DL.banner === '', 'banner ' + g.DL.banner);
+  const g5 = boot('#level=5'); g5.DL.tick(16); assert(g5.DL.banner === 'NEW: DASH', 'banner ' + g5.DL.banner);
+});
+test('progress is saved to localStorage after a clear', () => {
+  const g = boot('#level=1'); const sol = require('./solutions.json');
+  let n = 0, seq = sol.solutions[0];
+  g.DL.input = () => { const a = sol.actions[seq[Math.floor(n / sol.macro)]] || { x: 0 }, t = n % sol.macro; n++;
+    return { left: a.x < 0, right: a.x > 0, up: a.y < 0, down: a.y > 0 && !!a.dash, jump: a.jump > 0, jumpPressed: a.jump === 1 && t === 0, dash: !!a.dash, dashPressed: !!a.dash && t === 0 }; };
+  let now = 0; for (let i = 0; i < 2000 && g.DL.mode === 'play'; i++) { now += 1000 / 60; g.DL.tick(now); }
+  assert(g.DL.mode === 'clear', 'mode ' + g.DL.mode);
+  const saved = JSON.parse(g.store['driftlight.save.v1']);
+  assert(saved.unlocked >= 2 && saved.best[0] > 0, JSON.stringify(saved));
+  assert(g.store['driftlight.ghost.0'], 'no ghost saved');
+  const g2 = boot('#select', { store: g.store }); assert(g2.DL.save.unlocked >= 2, 'progress not loaded');
+});
+
+test('autoplay: the built page is played from title to ending with real keyboard events (tests/autoplay-node.js)', () => {
+  const r = require('child_process').spawnSync(process.execPath, [__dirname + '/autoplay-node.js', 'keys'], { encoding: 'utf8' });
+  assert(r.status === 0, (r.stdout + r.stderr).slice(-600));
 });
 
 console.log('Levels (solver plays each one with the real physics)');

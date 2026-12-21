@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Driftlight autoplay QA</title>
+<meta name="robots" content="noindex">
+<style>
+ body { background:#111; color:#ddd; font:14px ui-monospace,Menlo,monospace; margin:10px; }
+ iframe { border:1px solid #555; display:block; } table { border-collapse:collapse; margin:6px 0; }
+ td,th { border:1px solid #444; padding:2px 8px; } #gal { display:flex; flex-wrap:wrap; gap:4px; }
+ #gal figure { margin:0; } #gal img { width:300px; display:block; } #gal figcaption { font-size:11px; }
+ #status { font-size:18px; color:#6ff7d2; }
+</style></head><body>
+<div id="status">loading...</div>
+<div>Plays the real <code>../index.html</code> from the title screen to the ending with the solver's recorded inputs.
+ <code>?mode=keys</code> (default: real keydown/keyup events, one 120 Hz step per tick) or <code>?mode=hook</code> (window.__driftlight.input, real-time loop).</div>
+<table id="tbl"><tr><th>level</th><th>name</th><th>cleared</th><th>time</th><th>deaths</th><th>gems</th></tr></table>
+<iframe id="game" width="640" height="360"></iframe>
+<div id="gal"></div>
+<script src="autoplay-driver.js"></script>
+<script>
+(async function () {
+  const q = new URLSearchParams(location.search), mode = q.get('mode') || 'keys';
+  const st = document.getElementById('status'), tbl = document.getElementById('tbl'), gal = document.getElementById('gal');
+  const say = m => { st.textContent = m; document.title = m; };
+  try {
+    if (!q.has('keep')) for (const k of Object.keys(localStorage)) if (k.startsWith('driftlight.')) localStorage.removeItem(k);
+    const sol = await (await fetch('solutions.json', { cache: 'no-store' })).json();
+    sol.count = Object.keys(sol.solutions).length;
+    const fr = document.getElementById('game');
+    await new Promise(r => { fr.onload = r; fr.src = '../index.html?autoplay=' + Date.now(); });
+    const gw = fr.contentWindow;
+    await new Promise(r => setTimeout(r, 300));
+    const canvas = gw.document.getElementById('game');
+    const shot = cap => { const f = document.createElement('figure'); const img = new Image(); img.src = canvas.toDataURL('image/png');
+      f.appendChild(img); const c = document.createElement('figcaption'); c.textContent = cap; f.appendChild(c); gal.appendChild(f); };
+    const send = (type, code) => gw.dispatchEvent(new gw.KeyboardEvent(type, { code, key: code, bubbles: true }));
+    const d = createDriver(gw, sol, { mode, send, log: say, onClear: r => {
+      const row = tbl.insertRow(); [r.level, r.name, 'yes', r.time.toFixed(2) + ' s', r.deaths, r.gems].forEach(v => row.insertCell().textContent = v);
+      shot(`level ${r.level} clear - ${r.time.toFixed(2)} s, deaths ${r.deaths}`);
+    } });
+    if (mode !== 'hook') await new Promise(r => setTimeout(r, 200));   // let the page's last own frame run first
+    const t0 = performance.now();
+    await new Promise((resolve, reject) => {
+      function loop() {
+        try {
+          for (let i = 0; i < (mode === 'hook' ? 1 : 24); i++) if (!d.step()) return resolve();
+          requestAnimationFrame(loop);
+        } catch (e) { reject(e); }
+      }
+      loop();
+    });
+    await new Promise(r => setTimeout(r, 600));
+    shot('ending screen (mode ' + gw.__driftlight.mode + ')');
+    const ok = d.results.length === sol.count && gw.__driftlight.mode === 'end';
+    say((ok ? 'PASS' : 'FAIL') + `: ${d.results.length}/${sol.count} levels cleared, ending screen reached=${gw.__driftlight.mode === 'end'}, mode=${mode}, ` +
+        `deaths=${d.results.reduce((a, r) => a + r.deaths, 0)}, wall time ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    fr.scrollIntoView();
+  } catch (e) { say('FAIL: ' + e.message); }
+})();
+</script></body></html>
