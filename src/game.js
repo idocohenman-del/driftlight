@@ -20,6 +20,7 @@
   const wctx = world.getContext('2d');
   let scale = 3, offX = 0, offY = 0;
   let TOUCH_BTNS = [], touchZone = 'overlay', touchUsed = false;   // touch layout (see layoutTouch)
+  let PAD = null;   // d-pad centre + size, for 8-way touch input (declared before the first resize() call)
 
   function resize() {
     const dpr = window.devicePixelRatio || 1;
@@ -119,7 +120,6 @@
   //  - landscape phones with side bars: the bars left and right of the game,
   //  - otherwise: small, semi-transparent, in the corners over the game.
   const touchHeld = {};
-  let PAD = null;   // d-pad centre + size, for 8-way touch input
   function layoutTouch() {
     const W = screen.width, H = screen.height;
     const gameBottom = offY + VIEW_H * scale;

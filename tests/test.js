@@ -348,6 +348,18 @@ function solve(levelIndex, limit) {
   return { ok: false, expanded };
 }
 
+console.log('Browser shell (built index.html in a fake DOM)');
+const { boot } = require('./boot.js');
+test('index.html boots without errors (desktop, phone portrait, phone landscape, #touch)', () => {
+  for (const o of [{}, { w: 390, h: 844, dpr: 3, coarse: true }, { w: 844, h: 390, dpr: 3, coarse: true }]) {
+    for (const hash of ['', '#touch', '#level=5', '#select']) {
+      const g = boot(hash, o);
+      let now = 0; for (let i = 0; i < 30; i++) { now += 1000 / 60; g.DL.tick(now); }
+      assert(g.DL.mode, 'no mode after boot ' + hash);
+    }
+  }
+});
+
 console.log('Levels (solver plays each one with the real physics)');
 const solutions = {};
 LEVELS.forEach((L, i) => {
