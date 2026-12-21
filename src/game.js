@@ -119,12 +119,14 @@
   //  - landscape phones with side bars: the bars left and right of the game,
   //  - otherwise: small, semi-transparent, in the corners over the game.
   const touchHeld = {};
+  let PAD = null;   // d-pad centre + size, for 8-way touch input
   function layoutTouch() {
     const W = screen.width, H = screen.height;
     const gameBottom = offY + VIEW_H * scale;
     const below = H - gameBottom, side = offX;
     const btns = [];
     const pad = (cx, cy, s) => {            // d-pad centred at (cx, cy) with button size s
+      PAD = { cx, cy, s };
       btns.push({ a: 'up', x: cx - s / 2, y: cy - s * 1.5, w: s, h: s, label: '\u25B2' },
         { a: 'down', x: cx - s / 2, y: cy + s * 0.5, w: s, h: s, label: '\u25BC' },
         { a: 'left', x: cx - s * 1.5, y: cy - s / 2, w: s, h: s, label: '\u25C0' },
@@ -163,11 +165,26 @@
     // generous hit boxes: a quarter of a button of slack around each one
     return TOUCH_BTNS.find(b => { const m = b.w * 0.25; return v.x >= b.x - m && v.x <= b.x + b.w + m && v.y >= b.y - m && v.y <= b.y + b.h + m; });
   }
+  // The d-pad works like a stick: the angle from its centre gives one of 8 directions, so a thumb
+  // between UP and RIGHT holds both (diagonal dashes). A small dead zone in the middle = no input.
+  function padDir(v) {
+    if (!PAD) return null;
+    const dx = v.x - PAD.cx, dy = v.y - PAD.cy, r = Math.hypot(dx, dy);
+    if (r > PAD.s * 1.95) return null;
+    if (r < PAD.s * 0.3) return {};
+    const sector = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;   // 0 = right, 2 = down
+    return [{ right: 1 }, { right: 1, down: 1 }, { down: 1 }, { left: 1, down: 1 },
+            { left: 1 }, { left: 1, up: 1 }, { up: 1 }, { right: 1, up: 1 }][sector];
+  }
   function syncTouches(e) {
     e.preventDefault();
     if (!touchUsed) { touchUsed = true; resize(); }
     const now = {};
-    for (const t of e.touches) { const b = hitButton(touchToScreen(t)); if (b) now[b.a] = true; }
+    for (const t of e.touches) {
+      const v = touchToScreen(t), d = padDir(v);
+      if (d) { Object.assign(now, d); continue; }
+      const b = hitButton(v); if (b) now[b.a] = true;
+    }
     for (const a of Object.keys(now)) if (!touchHeld[a]) { pressed.add(a); uiPressed.add(a); }
     for (const k of Object.keys(touchHeld)) delete touchHeld[k];
     Object.assign(touchHeld, now);
@@ -288,6 +305,9 @@
           jump: isHeld('jump', pad), dash: isHeld('dash', pad),
           jumpPressed: pressed.has('jump'), dashPressed: pressed.has('dash'),
         };
+        if (pressed.has('dash') && !sim.lvl.abilities.dash && unlockBanner <= 0) {
+          unlockText = 'NO DASH IN THIS LEVEL'; unlockBanner = 1.2;
+        }
         pressed.delete('jump'); pressed.delete('dash');
         prevPX = sim.player.x; prevPY = sim.player.y;
         const wasDead = sim.player.dead;
@@ -609,8 +629,10 @@
     const overlay = touchZone === 'overlay';
     for (const b of TOUCH_BTNS) {
       if (b.a === 'pause' && mode !== 'play') continue;
-      const on = touchHeld[b.a];
+      const locked = b.a === 'dash' && mode === 'play' && sim && !sim.lvl.abilities.dash;
+      const on = touchHeld[b.a] && !locked;
       const r = Math.min(b.w, b.h) * 0.22;
+      sctx.globalAlpha = locked ? 0.35 : 1;
       sctx.beginPath();
       if (sctx.roundRect) sctx.roundRect(b.x, b.y, b.w, b.h, r); else sctx.rect(b.x, b.y, b.w, b.h);
       sctx.fillStyle = on ? 'rgba(111,247,210,0.45)' : overlay ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.08)';
@@ -621,6 +643,11 @@
       sctx.font = `bold ${Math.round(Math.min(b.w, b.h) * (b.label.length > 2 ? 0.24 : 0.38))}px ui-monospace, Menlo, Consolas, monospace`;
       sctx.textAlign = 'center'; sctx.textBaseline = 'middle';
       sctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+      if (locked) {                       // a strike line: dash isn't available in this level
+        sctx.beginPath(); sctx.moveTo(b.x + b.w * 0.18, b.y + b.h * 0.82); sctx.lineTo(b.x + b.w * 0.82, b.y + b.h * 0.18);
+        sctx.strokeStyle = 'rgba(255,95,162,0.9)'; sctx.lineWidth = Math.max(2, b.w * 0.05); sctx.stroke();
+      }
+      sctx.globalAlpha = 1;
     }
   }
 
