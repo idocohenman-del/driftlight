@@ -18,7 +18,8 @@
 <meta name="claude:search" content="A playable 2D pixel-art precision platformer in the browser. Run, jump, wall-jump and dash through nine handcrafted levels with springs, crumbling blocks, moving platforms and spikes. Night-sky purple palette with drifting lights. Keyboard and gamepad controls.">
 <style>
   html, body { margin: 0; height: 100%; background: #07060f; overflow: hidden; }
-  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges;
+           touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 </style>
 </head>
 <body>
@@ -798,6 +799,8 @@
     return touchUsed || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
   }
   window.addEventListener('resize', resize);
+  // iOS can report the old size during orientationchange, so measure again once it settles.
+  window.addEventListener('orientationchange', () => { resize(); setTimeout(resize, 250); });
   resize();
 
   // ---------------------------------------------------------------------------------------------
@@ -824,6 +827,12 @@
   // Audio: tiny synthesized sound effects with WebAudio. Muted until the player turns sound on.
   // ---------------------------------------------------------------------------------------------
   let actx = null;
+  function unlockAudio() {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { /* audio unavailable */ }
+  }
   function sfx(kind) {
     if (save.muted) return;
     try {
@@ -869,11 +878,16 @@
   window.addEventListener('keydown', e => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     if (e.repeat) return;
+    unlockAudio();
     held.add(e.code);
     for (const a of actionOf(e.code)) { pressed.add(a); uiPressed.add(a); }
   });
   window.addEventListener('keyup', e => held.delete(e.code));
-  window.addEventListener('blur', () => held.clear());
+  function releaseAll() { held.clear(); for (const k of Object.keys(touchHeld)) delete touchHeld[k]; }
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener && document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { releaseAll(); if (mode === 'play') { mode = 'pause'; menuIndex = 0; } }
+  });
 
   // Touch controls. Buttons live in screen pixels and are placed in the free space around the game:
   //  - portrait phones: the zone below the game (the game is pinned to the top),
@@ -921,9 +935,15 @@
     const r = screen.getBoundingClientRect(), dpr = screen.width / r.width;
     return { x: (t.clientX - r.left) * dpr, y: (t.clientY - r.top) * dpr };
   }
-  function hitButton(v) {
+  const PAD_ACTIONS = ['up', 'down', 'left', 'right'];
+  const pauseShown = () => mode === 'play' || mode === 'pause';
+  function hitButton(v, slack) {
     // generous hit boxes: a quarter of a button of slack around each one
-    return TOUCH_BTNS.find(b => { const m = b.w * 0.25; return v.x >= b.x - m && v.x <= b.x + b.w + m && v.y >= b.y - m && v.y <= b.y + b.h + m; });
+    return TOUCH_BTNS.find(b => {
+      if (PAD_ACTIONS.includes(b.a) || (b.a === 'pause' && !pauseShown())) return false;
+      const m = slack ? b.w * 0.25 : 0;
+      return v.x >= b.x - m && v.x <= b.x + b.w + m && v.y >= b.y - m && v.y <= b.y + b.h + m;
+    });
   }
   // The d-pad works like a stick: the angle from its centre gives one of 8 directions, so a thumb
   // between UP and RIGHT holds both (diagonal dashes). A small dead zone in the middle = no input.
@@ -941,15 +961,19 @@
     if (!touchUsed) { touchUsed = true; resize(); }
     const now = {};
     for (const t of e.touches) {
-      const v = touchToScreen(t), d = padDir(v);
+      const v = touchToScreen(t);
+      const exact = hitButton(v, false);           // a thumb right on DASH/JUMP/II is that button
+      if (exact) { now[exact.a] = true; continue; }
+      const d = padDir(v);                          // then the d-pad's round zone
       if (d) { Object.assign(now, d); continue; }
-      const b = hitButton(v); if (b) now[b.a] = true;
+      const b = hitButton(v, true); if (b) now[b.a] = true;
     }
     for (const a of Object.keys(now)) if (!touchHeld[a]) { pressed.add(a); uiPressed.add(a); }
     for (const k of Object.keys(touchHeld)) delete touchHeld[k];
     Object.assign(touchHeld, now);
     // A tap anywhere that isn't a button works like "jump" in menus.
     if (e.type === 'touchstart' && mode !== 'play' && Object.keys(now).length === 0) uiPressed.add('jump');
+    if (e.type === 'touchend') unlockAudio();      // iOS only lets audio start inside a touch handler
   }
   for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) screen.addEventListener(ev, syncTouches, { passive: false });
 
@@ -996,7 +1020,8 @@
     hintTimer = 5;
     mode = 'play';
     // First level with a new ability shows a banner.
-    const prev = i > 0 ? Sim.parseLevel(LEVELS[i - 1]).abilities : { walljump: false, dash: false };
+    const prev = { walljump: false, dash: false };
+    for (let j = 0; j < i; j++) { const a = Sim.parseLevel(LEVELS[j]).abilities; prev.walljump = prev.walljump || a.walljump; prev.dash = prev.dash || a.dash; }
     const now = sim.lvl.abilities;
     unlockText = !prev.walljump && now.walljump ? 'NEW: WALL JUMP' : !prev.dash && now.dash ? 'NEW: DASH' : '';
     unlockBanner = unlockText ? 2.5 : 0;
@@ -1055,9 +1080,13 @@
     let dt = (now - last) / 1000; last = now;
     if (dt > 0.25) dt = 0.25;                    // after a tab switch, don't fast-forward
     const pad = readPad();
+    const modeBefore = mode;
     updateUI(dt, pad);
     const DL = window.__driftlight;
-    if (mode === 'play' && !(DL && DL.frozen)) {
+    // The key/tap that started a level or chose "Resume" must not also make the player jump or dash.
+    const entered = mode === 'play' && modeBefore !== 'play';
+    if (entered) { pressed.clear(); acc = 0; }
+    if (mode === 'play' && !entered && !(DL && DL.frozen)) {
       acc += dt;
       while (acc >= C.DT) {
         const inp = (DL && DL.input) ? DL.input(sim) : {
@@ -1068,7 +1097,8 @@
         if (pressed.has('dash') && !sim.lvl.abilities.dash && unlockBanner <= 0) {
           unlockText = 'NO DASH IN THIS LEVEL'; unlockBanner = 1.2;
         }
-        pressed.delete('jump'); pressed.delete('dash');
+        // During a hit-stop the sim ignores input, so keep presses for the first step after it.
+        if (!(sim.freeze > 0)) { pressed.delete('jump'); pressed.delete('dash'); }
         prevPX = sim.player.x; prevPY = sim.player.y;
         const wasDead = sim.player.dead;
         Sim.step(sim, inp);
@@ -1079,7 +1109,7 @@
         acc -= C.DT;
         if (sim.complete) { finishLevel(); break; }
       }
-    } else {
+    } else if (!entered) {
       acc = 0; pressed.clear();
     }
     if (!(DL && DL.frozen)) updateEffects(dt);
@@ -1359,6 +1389,9 @@
     sctx.strokeStyle = 'rgba(167,159,214,0.6)'; sctx.lineWidth = Math.max(1, scale / 2);
     sctx.strokeRect(offX + x * scale, offY + y * scale, w * scale, h * scale);
   }
+  // Level hints are written for keyboards; on touch, name the on-screen buttons instead.
+  const touchHint = h => h.replace('Arrows / WASD to move, Z or Space to jump', 'D-pad to move, JUMP to jump')
+    .replace('X or Shift to dash in any direction', 'DASH + a d-pad direction dashes that way');
   const fmt = t => t === undefined ? '--:--.--' : `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
   // ---------------------------------------------------------------------------------------------
@@ -1388,7 +1421,7 @@
     if (!touchUsed) return;
     const overlay = touchZone === 'overlay';
     for (const b of TOUCH_BTNS) {
-      if (b.a === 'pause' && mode !== 'play') continue;
+      if (b.a === 'pause' && !pauseShown()) continue;
       const locked = b.a === 'dash' && mode === 'play' && sim && !sim.lvl.abilities.dash;
       const on = touchHeld[b.a] && !locked;
       const r = Math.min(b.w, b.h) * 0.22;
@@ -1417,12 +1450,13 @@
   }
 
   function drawUIInner() {
-    const mute = save.muted ? 'M: sound off' : 'M: sound on';
+    const touch = touchUsed;
+    const mute = touch ? (save.muted ? 'sound off (pause menu)' : 'sound on') : save.muted ? 'M: sound off' : 'M: sound on';
     if (mode === 'title') {
       const bob = Math.sin(titleT * 2) * 2;
       text('DRIFTLIGHT', VIEW_W / 2, 58 + bob, 22, P.text, 'center');
       text('a precision platformer', VIEW_W / 2, 80, 6, P.accent, 'center');
-      text('Press Z / Space to start', VIEW_W / 2, 118, 7, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
+      text(touch ? 'Tap to start' : 'Press Z / Space to start', VIEW_W / 2, 118, 7, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
       text('Move: arrows/WASD   Jump: Z/Space   Dash: X/Shift   Pause: Esc', VIEW_W / 2, 150, 4.5, P.dim, 'center');
       text('Gamepad and touch supported   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
       return;
@@ -1447,7 +1481,7 @@
           text(`gems ${save.gems[i] || 0}/${total}`, x + 5, y + 27, 4.3, (save.gems[i] || 0) === total ? P.gem : P.dim);
         }
       });
-      text('Arrows: choose   Z: play   X: back   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
+      text(touch ? 'D-pad: choose   JUMP or tap: play   DASH: back' : 'Arrows: choose   Z: play   X: back   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
       return;
     }
     // In-level HUD
@@ -1461,7 +1495,7 @@
         const a = Math.min(1, hintTimer);
         sctx.globalAlpha = a * 0.6; sctx.fillStyle = '#0a081a';
         sctx.fillRect(offX, offY + (VIEW_H - 15) * scale, VIEW_W * scale, 14 * scale); sctx.globalAlpha = 1;
-        text(sim.lvl.hint, VIEW_W / 2, VIEW_H - 8, 4.6, P.text, 'center', a);
+        text(touch ? touchHint(sim.lvl.hint) : sim.lvl.hint, VIEW_W / 2, VIEW_H - 8, 4.6, P.text, 'center', a);
       }
       if (unlockBanner > 0 && mode === 'play') {
         const a = Math.min(1, unlockBanner);
@@ -1487,7 +1521,8 @@
       text(`${md} medal`, 224, 94, 5.5, MEDAL_COLOR[md], 'right');
       text(`gold ${MEDALS[c.i][0]}s  silver ${MEDALS[c.i][1]}s`, 224, 106, 4.2, P.dim, 'right');
       text(`gems   ${c.gems}/${c.total}`, 96, 106, 5.5, c.gems === c.total ? P.gem : P.text);
-      text(c.i + 1 < LEVELS.length ? 'Z: next level   R: retry' : 'Z: finish   R: retry', VIEW_W / 2, 128, 5, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
+      const next = c.i + 1 < LEVELS.length ? 'next level' : 'finish';
+      text(touch ? 'Tap: ' + next + '   (retry from the pause menu)' : 'Z: ' + next + '   R: retry', VIEW_W / 2, 128, 5, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
     } else if (mode === 'end') {
       panel(50, 30, 220, 120);
       const total = LEVELS.reduce((a, _, i) => a + (save.best[i] || 0), 0);
@@ -1497,12 +1532,14 @@
       text('sum of best times  ' + fmt(total), VIEW_W / 2, 76, 6, P.text, 'center');
       text(`gems collected  ${gems}/${gemsAll}`, VIEW_W / 2, 90, 6, gems === gemsAll ? P.gem : P.text, 'center');
       text('Thanks for playing!', VIEW_W / 2, 110, 6, P.accent, 'center');
-      text('Z: level select', VIEW_W / 2, 132, 5, P.dim, 'center');
+      text(touch ? 'Tap: level select' : 'Z: level select', VIEW_W / 2, 132, 5, P.dim, 'center');
     }
   }
 
   // Expose a tiny hook for automated browser tests (start a level, read state).
-  window.__driftlight = { startLevel: i => startLevel(i), tick: now => frame(now), get sim() { return sim; }, get mode() { return mode; } };
+  window.__driftlight = { startLevel: i => startLevel(i), tick: now => frame(now), get sim() { return sim; }, get mode() { return mode; },
+    get touch() { return { zone: touchZone, buttons: TOUCH_BTNS, pad: PAD, held: touchHeld, used: touchUsed, offX, offY, scale, gameW: VIEW_W * scale, gameH: VIEW_H * scale }; },
+    get banner() { return unlockBanner > 0 ? unlockText : ''; }, get save() { return save; } };
 
   // Optional deep links: #level=3 jumps straight into a level, #select opens level select.
   if (/touch/.test(location.hash)) { touchUsed = true; resize(); }   // preview the on-screen controls on desktop
