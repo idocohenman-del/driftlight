@@ -696,8 +696,8 @@
       text('DRIFTLIGHT', VIEW_W / 2, 58 + bob, 22, P.text, 'center');
       text('a precision platformer', VIEW_W / 2, 80, 6, P.accent, 'center');
       text(touch ? 'Tap to start' : 'Press Z / Space to start', VIEW_W / 2, 118, 7, P.text, 'center', 0.6 + 0.4 * Math.sin(titleT * 4));
-      text('Move: arrows/WASD   Jump: Z/Space   Dash: X/Shift   Pause: Esc', VIEW_W / 2, 150, 4.5, P.dim, 'center');
-      text('Gamepad and touch supported   ' + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
+      text(touch ? 'D-pad: move   JUMP: jump   DASH: dash (from level 5)   II: pause' : 'Move: arrows/WASD   Jump: Z/Space   Dash: X/Shift   Pause: Esc', VIEW_W / 2, 150, 4.5, P.dim, 'center');
+      text((touch ? '' : 'Gamepad and touch supported   ') + mute, VIEW_W / 2, 160, 4.5, P.dim, 'center');
       return;
     }
     if (mode === 'select') {

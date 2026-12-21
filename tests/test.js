@@ -453,6 +453,74 @@ test('autoplay: the built page is played from title to ending with real keyboard
   assert(r.status === 0, (r.stdout + r.stderr).slice(-600));
 });
 
+function desk(hash, o) {
+  const g = boot(hash, o); let now = 0;
+  g.frames = n => { for (let i = 0; i < (n || 1); i++) { now += 1000 / 60; g.DL.tick(now); } };
+  g.gap = ms => { now += ms; g.DL.tick(now); };
+  g.key = (type, code) => g.fire(type, { type, code, repeat: false, preventDefault() {} });
+  g.press = code => { g.key('keydown', code); g.frames(1); g.key('keyup', code); g.frames(1); };
+  return g;
+}
+test('keyboard: every jump key (Z, Space, K, C) jumps and every dash key (X, Shift, J) dashes', () => {
+  for (const code of ['KeyZ', 'Space', 'KeyK', 'KeyC']) {
+    const g = desk('#level=1'); g.frames(10); const y0 = g.DL.sim.player.y;
+    g.key('keydown', code); g.frames(6); assert(g.DL.sim.player.y < y0 - 3, code + ' did not jump');
+  }
+  for (const code of ['KeyX', 'ShiftLeft', 'ShiftRight', 'KeyJ']) {
+    const g = desk('#level=5'); g.frames(10);
+    g.key('keydown', code); g.frames(2); assert(!g.DL.sim.player.canDash && g.DL.sim.player.dashDX === 1, code + ' did not dash');
+  }
+});
+test('keyboard: Esc/P/Enter pause and resume, R restarts, M toggles sound, menus navigate', () => {
+  for (const code of ['Escape', 'KeyP', 'Enter']) {
+    const g = desk('#level=1'); g.frames(5); g.press(code); assert(g.DL.mode === 'pause', code + ' no pause');
+    g.press(code); assert(g.DL.mode === 'play', code + ' no resume');
+  }
+  const g = desk('#level=1'); g.key('keydown', 'ArrowRight'); g.frames(120); g.key('keyup', 'ArrowRight');
+  const t = g.DL.sim.time; g.press('KeyR'); assert(g.DL.sim.time < t && g.DL.sim.time < 0.05, 'R did not restart');
+  const m = g.DL.save.muted; g.press('KeyM'); assert(g.DL.save.muted === !m, 'M did not toggle');
+  const s = desk(''); s.press('KeyZ'); assert(s.DL.mode === 'select', 'title -> select');
+  s.press('KeyX'); assert(s.DL.mode === 'title', 'X backs out of select');
+  s.press('KeyZ'); s.press('ArrowRight'); s.press('KeyZ'); assert(s.DL.mode === 'select', 'locked level 2 must not start');
+});
+test('gamepad: A starts and jumps, X dashes, Start pauses (standard mapping)', () => {
+  const pad = { axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
+  const g = desk('', { navigator: { getGamepads: () => [pad] } });
+  const btn = (i, on) => { pad.buttons[i].pressed = on; g.frames(1); };
+  btn(0, true); btn(0, false); assert(g.DL.mode === 'select', 'A on title');
+  btn(0, true); btn(0, false); assert(g.DL.mode === 'play', 'A in select');
+  g.frames(10); const y0 = g.DL.sim.player.y; btn(0, true); g.frames(5); assert(g.DL.sim.player.y < y0 - 3, 'A did not jump'); btn(0, false);
+  btn(9, true); btn(9, false); assert(g.DL.mode === 'pause', 'Start did not pause');
+  btn(9, true); btn(9, false); assert(g.DL.mode === 'play', 'Start did not resume');
+  const g5 = desk('#level=5', { navigator: { getGamepads: () => [pad] } }); g5.frames(10);
+  pad.axes[0] = 1; pad.axes[1] = -1; pad.buttons[2].pressed = true; g5.frames(2);
+  assert(g5.DL.sim.player.dashDX > 0.7 && g5.DL.sim.player.dashDY < -0.7, 'X + stick up-right did not dash diagonally');
+});
+test('tab switch: hiding the page pauses the level and drops held input; a long frame gap is clamped', () => {
+  const g = desk('#level=1'); g.key('keydown', 'ArrowRight'); g.frames(10);
+  const t0 = g.DL.sim.time; g.gap(5000); assert(g.DL.sim.time - t0 <= 0.26, 'fast-forwarded ' + (g.DL.sim.time - t0));
+  g.win.document.hidden = true; g.fire('doc:visibilitychange', {}); g.frames(1);
+  assert(g.DL.mode === 'pause', 'not paused when hidden');
+  g.fire('blur', {}); g.win.document.hidden = false; g.press('Escape'); const x = g.DL.sim.player.x; g.frames(30);
+  assert(Math.abs(g.DL.sim.player.x - x) < 2, 'kept running after the tab came back');
+});
+test('resize / orientation change re-lays out the canvas and touch controls', () => {
+  const g = desk('#touch#level=1', { w: 390, h: 844, dpr: 3, coarse: true }); g.frames(2);
+  assert(g.DL.touch.zone === 'below', 'portrait zone ' + g.DL.touch.zone);
+  g.win.innerWidth = 844; g.win.innerHeight = 390; g.fire('orientationchange', {}); g.frames(2);
+  assert(g.DL.touch.zone === 'side', 'landscape zone ' + g.DL.touch.zone);
+  g.win.innerWidth = 390; g.win.innerHeight = 844; g.fire('resize', {}); g.frames(2);
+  assert(g.DL.touch.zone === 'below', 'back to portrait ' + g.DL.touch.zone);
+});
+test('index.html has link-preview meta tags pointing at an existing 1200x630 image', () => {
+  const html = require('fs').readFileSync(__dirname + '/../index.html', 'utf8');
+  for (const p of ['og:title', 'og:description', 'og:image', 'og:url', 'twitter:card']) assert(html.includes(p), 'missing ' + p);
+  const img = /og:image" content="https:\/\/idocohenman-del\.github\.io\/driftlight\/([^"]+)"/.exec(html);
+  assert(img, 'og:image is not an absolute URL on the Pages site');
+  const buf = require('fs').readFileSync(__dirname + '/../' + img[1]);
+  assert(buf.readUInt32BE(16) === 1200 && buf.readUInt32BE(20) === 630, 'og image size');
+});
+
 console.log('Levels (solver plays each one with the real physics)');
 const solutions = {};
 LEVELS.forEach((L, i) => {

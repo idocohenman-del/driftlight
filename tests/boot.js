@@ -17,11 +17,12 @@ function boot(hash, opts) {
     innerWidth: opts.w || 960, innerHeight: opts.h || 540, devicePixelRatio: opts.dpr || 1,
     location: { hash: hash || '' }, matchMedia: () => ({ matches: !!opts.coarse }),
     addEventListener: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
-    requestAnimationFrame: fn => { win._raf = fn; },
+    requestAnimationFrame: fn => { win._raf = fn; }, setTimeout: fn => { fn(); return 0; },
     localStorage: { getItem: k => k in store ? store[k] : null, setItem: (k, v) => { store[k] = String(v); } },
   };
-  const document = { getElementById: () => screen, createElement: () => mkCanvas() };
-  Object.assign(win, { window: win, document, navigator: {}, performance: { now: () => 0 }, console, Math, JSON, Object, Array, Set, String, Number });
+  const document = { getElementById: () => screen, createElement: () => mkCanvas(), hidden: false,
+    addEventListener: (ev, fn) => { (listeners['doc:' + ev] = listeners['doc:' + ev] || []).push(fn); } };
+  Object.assign(win, { window: win, document, navigator: opts.navigator || {}, performance: { now: () => 0 }, console, Math, JSON, Object, Array, Set, String, Number });
   win.globalThis = win;
   const context = vm.createContext(win);
   for (const src of scripts) vm.runInContext(src, context);
